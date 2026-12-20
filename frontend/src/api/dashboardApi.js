@@ -98,3 +98,29 @@ export async function fetchServiceHealth() {
   }
   return response.json();
 }
+
+export async function createDashboardEntry(payload) {
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/entries`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => null);
+    throw new Error(errBody?.message || `Save failed with status ${response.status}`);
+  }
+  return response.json();
+}
+
+export async function createService(name) {
+  const response = await fetch(`${API_BASE_URL}/api/dashboard/services`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => null);
+    throw new Error(errBody?.message || `Failed with status ${response.status}`);
+  }
+  return response.json();
+}

@@ -7,8 +7,11 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 public interface DailyServiceMetricRepository extends JpaRepository<DailyServiceMetric, Long> {
+
+    Optional<DailyServiceMetric> findByServiceIdAndMetricDate(Long serviceId, LocalDate metricDate);
 
     @Query("SELECT d FROM DailyServiceMetric d JOIN FETCH d.service WHERE d.metricDate >= :fromDate ORDER BY d.metricDate DESC, d.service.serviceIndex ASC")
     List<DailyServiceMetric> findRecentWithService(@Param("fromDate") LocalDate fromDate);

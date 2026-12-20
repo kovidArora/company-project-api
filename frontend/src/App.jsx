@@ -8,6 +8,8 @@ import {
   fetchServices,
   fetchUnderperformingServices,
 } from './api/dashboardApi';
+import AddServiceModal from './components/AddServiceModal';
+import DataEntryPage from './components/DataEntryPage';
 import KpiBoxesGrid from './components/KpiBoxesGrid';
 import Last30DaysChart, { METRICS } from './components/Last30DaysChart';
 import OutageStatusSummaryBox from './components/OutageStatusSummaryBox';
@@ -30,6 +32,8 @@ const CATEGORY_OPTIONS = METRICS.map((m) => ({
 }));
 
 function App() {
+  const [page, setPage] = useState('dashboard');
+  const [showAddService, setShowAddService] = useState(false);
   const [services, setServices] = useState([]);
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedDays, setSelectedDays] = useState(30);
@@ -53,7 +57,7 @@ function App() {
   const [healthError, setHealthError] = useState('');
   const [dismissedPopupKey, setDismissedPopupKey] = useState('');
 
-  useEffect(() => {
+  const loadServices = useCallback(() => {
     fetchServices()
       .then((list) => {
         if (Array.isArray(list)) {
@@ -64,6 +68,10 @@ function App() {
         // Trend fetch below surfaces backend connectivity errors
       });
   }, []);
+
+  useEffect(() => {
+    loadServices();
+  }, [loadServices]);
 
   const loadTrend = useCallback(() => {
     setLoading(true);
@@ -142,14 +150,41 @@ function App() {
     loadServiceHealth();
   }, [loadServiceHealth]);
 
-  const handleRefreshAll = () => {
+  const handleRefreshAll = useCallback(() => {
+    loadServices();
     loadTrend();
     loadKpis();
     loadUnderperforming();
     loadRecentOutages();
     loadOutageSummary();
     loadServiceHealth();
-  };
+  }, [
+    loadServices,
+    loadTrend,
+    loadKpis,
+    loadUnderperforming,
+    loadRecentOutages,
+    loadOutageSummary,
+    loadServiceHealth,
+  ]);
+
+  useEffect(() => {
+    if (page !== 'dashboard') return undefined;
+    const interval = setInterval(() => {
+      handleRefreshAll();
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [page, handleRefreshAll]);
+
+  if (page === 'entry') {
+    return (
+      <DataEntryPage
+        services={services}
+        onBack={() => setPage('dashboard')}
+        onSaved={handleRefreshAll}
+      />
+    );
+  }
 
   const criticalServices = underperforming.filter(
     (svc) => svc.underperformanceDegree > 50
@@ -233,6 +268,22 @@ function App() {
           >
             {anyRefreshing ? 'Refreshing...' : 'Refresh'}
           </button>
+
+          <button
+            type="button"
+            className="add-service-btn"
+            onClick={() => setShowAddService(true)}
+          >
+            + Add Service
+          </button>
+
+          <button
+            type="button"
+            className="add-entry-btn"
+            onClick={() => setPage('entry')}
+          >
+            + Record Data
+          </button>
         </div>
       </div>
 
@@ -273,6 +324,15 @@ function App() {
           />
         </div>
       </div>
+
+      {showAddService && (
+        <AddServiceModal
+          onClose={() => setShowAddService(false)}
+          onCreated={() => {
+            handleRefreshAll();
+          }}
+        />
+      )}
     </div>
   );
 }

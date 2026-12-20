@@ -1,11 +1,13 @@
 package com.id8nxt.prototype.controller;
 
+import com.id8nxt.prototype.dto.CreateServiceRequest;
 import com.id8nxt.prototype.dto.DailyTrendPoint;
 import com.id8nxt.prototype.dto.DashboardKpisDto;
 import com.id8nxt.prototype.dto.DashboardSummaryResponse;
 import com.id8nxt.prototype.dto.DashboardSummaryResponse.MetricItem;
 import com.id8nxt.prototype.dto.OutageStatusSummaryDto;
 import com.id8nxt.prototype.dto.RecentOutageDto;
+import com.id8nxt.prototype.dto.RecordEntryRequest;
 import com.id8nxt.prototype.dto.ServiceHealthDto;
 import com.id8nxt.prototype.dto.ServiceOptionDto;
 import com.id8nxt.prototype.dto.UnderperformingServiceDto;
@@ -15,14 +17,20 @@ import com.id8nxt.prototype.entity.ServiceOutage;
 import com.id8nxt.prototype.repository.DailyServiceMetricRepository;
 import com.id8nxt.prototype.repository.ServiceOutageRepository;
 import com.id8nxt.prototype.repository.ServiceRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -58,6 +66,35 @@ public class DashboardController {
         return serviceRepository.findAllByOrderByServiceIndexAsc().stream()
                 .map(s -> new ServiceOptionDto(s.getId(), s.getName(), s.getServiceIndex()))
                 .toList();
+    }
+
+    @PostMapping("/services")
+    @Transactional
+    public ServiceOptionDto createService(@RequestBody CreateServiceRequest request) {
+        if (request == null || request.name() == null || request.name().trim().isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Service name is required");
+        }
+        String trimmedName = request.name().trim();
+        if (trimmedName.length() > 30) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Service name must be 30 characters or fewer");
+        }
+
+        List<ServiceEntity> existing = serviceRepository.findAllByOrderByServiceIndexAsc();
+        boolean duplicate = existing.stream()
+                .anyMatch(s -> s.getName().equalsIgnoreCase(trimmedName));
+        if (duplicate) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Service already exists");
+        }
+
+        int nextIndex = existing.stream()
+                .mapToInt(ServiceEntity::getServiceIndex)
+                .max()
+                .orElse(0) + 1;
+
+        ServiceEntity saved = serviceRepository.save(
+                new ServiceEntity(trimmedName, nextIndex, LocalDate.now())
+        );
+        return new ServiceOptionDto(saved.getId(), saved.getName(), saved.getServiceIndex());
     }
 
     @GetMapping("/last-30-days")
@@ -442,6 +479,70 @@ public class DashboardController {
             case "UNDER_MAINTENANCE" -> 1;
             default -> 2;
         };
+    }
+
+    @PostMapping("/entries")
+    @Transactional
+    public Map<String, Object> recordDailyEntry(@RequestBody RecordEntryRequest request) {
+        if (request.serviceId() == null
+                || request.metricDate() == null
+                || request.dailyUsers() == null
+                || request.currentUserCount() == null
+                || request.outagesCount() == null
+                || request.expenditure() == null
+                || request.status() == null
+                || request.status().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "All required fields must be provided");
+        }
+
+        if (request.dailyUsers() < 0
+                || request.currentUserCount() < 0
+                || request.outagesCount() < 0
+                || request.expenditure().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Numeric values cannot be negative");
+        }
+
+        ServiceEntity service = serviceRepository.findById(request.serviceId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Service not found"));
+
+        DailyServiceMetric metric = dailyMetricRepository
+                .findByServiceIdAndMetricDate(service.getId(), request.metricDate())
+                .orElseGet(() -> new DailyServiceMetric(
+                        service,
+                        request.metricDate(),
+                        request.dailyUsers(),
+                        request.outagesCount(),
+                        request.expenditure(),
+                        request.currentUserCount()
+                ));
+
+        metric.setDailyUsers(request.dailyUsers());
+        metric.setCurrentUserCount(request.currentUserCount());
+        metric.setOutagesCount(request.outagesCount());
+        metric.setExpenditure(request.expenditure().setScale(2, RoundingMode.HALF_UP));
+        dailyMetricRepository.save(metric);
+
+        String normalizedStatus = switch (request.status().trim().toUpperCase()) {
+            case "ACTIVE", "UNDER_MAINTENANCE", "FIXED" -> request.status().trim().toUpperCase();
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid status");
+        };
+
+        int outagesToCreate = request.outagesCount();
+        if (outagesToCreate > 0 || !"FIXED".equals(normalizedStatus)) {
+            int count = Math.max(1, Math.min(outagesToCreate, 10));
+            LocalDateTime now = request.metricDate().equals(LocalDate.now())
+                    ? LocalDateTime.now()
+                    : request.metricDate().atTime(12, 0);
+            BigDecimal loss = request.outageLoss() != null
+                    ? request.outageLoss().setScale(2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+            for (int i = 0; i < count; i++) {
+                outageRepository.save(new ServiceOutage(service, now.minusMinutes(i * 5L), loss, normalizedStatus));
+            }
+        }
+
+        return Map.of("saved", true, "serviceId", service.getId(), "metricDate", request.metricDate().toString());
     }
 
     @GetMapping("/summary")
