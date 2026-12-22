@@ -11,6 +11,7 @@ function todayIsoDate() {
 
 const INT_REGEX = /^\d+$/;
 const DECIMAL_REGEX = /^\d+(\.\d+)?$/;
+const MAX_INT = 2147483647;
 
 export default function DataEntryPage({ services, onBack, onSaved }) {
   const [serviceId, setServiceId] = useState(
@@ -70,6 +71,29 @@ export default function DataEntryPage({ services, onBack, onSaved }) {
     ) {
       setError('Only valid numbers are allowed in numeric fields.');
       return;
+    }
+    const integerFields = [
+      { name: 'Service failures', value: outagesCount },
+      { name: 'Daily users', value: dailyUsers },
+      { name: 'Current user count', value: currentUserCount },
+    ];
+
+    for (const field of integerFields) {
+      if (Number(field.value) > MAX_INT) {
+        setError(`${field.name} cannot exceed ${MAX_INT}.`);
+        return;
+      }
+    }
+    const monetaryFields = [
+      { name: 'Failure loss', value: outageLoss },
+      { name: 'Costs for the day', value: expenditure },
+    ];
+
+    for (const field of monetaryFields) {
+      if (Number(field.value) > MAX_INT) {
+        setError(`${field.name} cannot exceed ${MAX_INT}.`);
+        return;
+      }
     }
 
     const payload = {

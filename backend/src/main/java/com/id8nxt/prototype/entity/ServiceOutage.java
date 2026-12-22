@@ -32,7 +32,7 @@ public class ServiceOutage {
     @Column(name = "outage_time", nullable = false)
     private LocalDateTime outageTime;
 
-    @Column(name = "approximate_loss_usd", precision = 6, scale = 2, nullable = true)
+    @Column(name = "approximate_loss_usd", precision = 12, scale = 2, nullable = true)    
     private BigDecimal approximateLossUsd;
 
     @Column(name = "status", length = 30)

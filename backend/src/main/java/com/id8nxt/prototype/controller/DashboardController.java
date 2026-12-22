@@ -38,9 +38,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+
 @RestController
 @RequestMapping("/api/dashboard")
 public class DashboardController {
+    private static final BigDecimal MAX_METRIC_VALUE =
+        BigDecimal.valueOf(Integer.MAX_VALUE);
 
     private final DailyServiceMetricRepository dailyMetricRepository;
     private final ServiceRepository serviceRepository;
@@ -495,11 +498,29 @@ public class DashboardController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "All required fields must be provided");
         }
 
+                // Reject negative values
         if (request.dailyUsers() < 0
                 || request.currentUserCount() < 0
                 || request.outagesCount() < 0
-                || request.expenditure().compareTo(BigDecimal.ZERO) < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Numeric values cannot be negative");
+                || request.expenditure().compareTo(BigDecimal.ZERO) < 0
+                || (request.outageLoss() != null
+                    && request.outageLoss().compareTo(BigDecimal.ZERO) < 0)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Numeric values cannot be negative"
+            );
+        }
+
+        // Reject monetary values exceeding the integer limit
+        if (request.expenditure().compareTo(MAX_METRIC_VALUE) > 0
+                || (request.outageLoss() != null
+                    && request.outageLoss().compareTo(MAX_METRIC_VALUE) > 0)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Metric value exceeds the maximum allowed limit of 2147483647"
+            );
         }
 
         ServiceEntity service = serviceRepository.findById(request.serviceId())

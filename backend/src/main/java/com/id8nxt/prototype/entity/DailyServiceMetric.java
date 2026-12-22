@@ -40,7 +40,7 @@ public class DailyServiceMetric {
     @Column(name = "outages_count", nullable = true)
     private Integer outagesCount;
 
-    @Column(name = "expenditure", nullable = true, precision = 10, scale = 2)
+    @Column(name = "expenditure", nullable = true, precision = 12, scale = 2)
     private BigDecimal expenditure;
 
     @Column(name = "current_user_count", nullable = true)
